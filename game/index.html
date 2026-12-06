@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voidlight Surveyor — Chart the Vela Expanse</title>
+<meta name="description" content="An original space exploration game: chart 8 worlds in the Vela Expanse, mind your fuel, and dock home before the clock runs out.">
+<style>
+  :root {
+    --ink: #e8eefc; --muted: #93a1c0; --amber: #ffb454; --cyan: #6ee7ff;
+    --danger: #ff5d5d; --good: #7dffa8; --panel: rgba(8, 14, 32, 0.82);
+    --line: rgba(110, 231, 255, 0.25);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050914; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .hidden { display: none !important; }
+  #probe { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---- HUD ---- */
+  .hud { position: fixed; z-index: 5; pointer-events: none; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(2px); }
+  #hud-top { top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  #mission { padding: 8px 12px; }
+  #mission .name { font-weight: 700; letter-spacing: 0.12em; font-size: 14px; }
+  #mission .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  #mission .sub b { color: var(--cyan); }
+  #clock { padding: 8px 14px; text-align: right; min-width: 148px; }
+  #timer { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 22px; font-weight: 700; }
+  #timer.low { color: var(--danger); }
+  #clock .score-line { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  #clock .score-line b { color: var(--ink); font-size: 14px; }
+  #top-btns { display: flex; gap: 8px; pointer-events: auto; }
+  .btn {
+    pointer-events: auto; min-height: 44px; min-width: 44px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+    color: var(--ink); font: 600 14px system-ui, sans-serif; cursor: pointer;
+  }
+  .btn:hover { border-color: var(--cyan); }
+  .btn:active { transform: translateY(1px); }
+  .btn.primary { background: var(--amber); border-color: var(--amber); color: #1a1206; font-size: 16px; padding: 0 26px; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+
+  #hud-left { left: 10px; bottom: 10px; width: 230px; padding: 10px 12px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+  .bar-row .label { width: 38px; color: var(--muted); }
+  .bar-row .num { width: 64px; text-align: right; font-family: ui-monospace, Menlo, monospace; }
+  .bar { flex: 1; height: 10px; border-radius: 5px; background: rgba(255,255,255,0.12); overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 5px; transition: width 0.15s linear; }
+  #hull-bar { background: var(--good); }
+  #hull-bar.low { background: var(--danger); }
+  #fuel-bar { background: var(--amber); }
+  #fuel-bar.low { background: var(--danger); }
+  #resources { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  #resources b { color: var(--ink); font-family: ui-monospace, Menlo, monospace; }
+  #speed-line { margin-top: 6px; font-size: 12px; color: var(--muted); }
+  #hint-action { margin-top: 6px; font-size: 12px; color: var(--cyan); min-height: 15px; }
+
+  #hud-right { right: 10px; bottom: 10px; width: 230px; padding: 10px 12px; }
+  #minimap { width: 100%; height: 126px; display: block; border-radius: 6px; }
+  #hud-right .map-cap { font-size: 11px; color: var(--muted); margin-top: 4px; letter-spacing: 0.08em; }
+  #log { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; line-height: 1.45; max-height: 110px; overflow: hidden; }
+  #log li { color: var(--muted); }
+  #log li:last-child { color: var(--ink); }
+  #last-event { font-size: 12px; color: var(--muted); }
+
+  #interact-btn {
+    position: fixed; right: 16px; bottom: 170px; z-index: 6; width: 64px; height: 64px;
+    border-radius: 50%; border: 2px solid var(--cyan); background: var(--panel);
+    color: var(--cyan); font: 700 20px system-ui, sans-serif; display: none;
+  }
+  @media (pointer: coarse) { #interact-btn { display: block; } }
+
+  /* ---- Overlays ---- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: rgba(3, 6, 16, 0.72); padding: 16px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    max-width: 560px; width: 100%; padding: 28px 30px; text-align: center;
+    max-height: calc(100vh - 32px); overflow-y: auto;
+  }
+  .card h1 { margin: 0 0 4px; font-size: 34px; letter-spacing: 0.14em; }
+  .card h1 .thin { color: var(--cyan); }
+  .card h2 { margin: 0 0 8px; font-size: 26px; letter-spacing: 0.1em; }
+  .card h2.good { color: var(--good); }
+  .card h2.bad { color: var(--danger); }
+  .tagline { color: var(--muted); margin: 0 0 16px; font-size: 15px; line-height: 1.5; }
+  .rules { text-align: left; margin: 0 auto 18px; max-width: 440px; font-size: 14px; line-height: 1.65; }
+  .rules b { color: var(--amber); }
+  .rules .k { color: var(--cyan); font-family: ui-monospace, Menlo, monospace; }
+  .controls { font-size: 13px; color: var(--muted); line-height: 1.7; margin-bottom: 18px; }
+  .controls .k { color: var(--ink); font-family: ui-monospace, Menlo, monospace; }
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 10px 4px; }
+  .stat .v { font-size: 20px; font-weight: 700; font-family: ui-monospace, Menlo, monospace; }
+  .stat .k { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .up-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+  .up-btn { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; width: 100%; }
+  .up-btn .up-name { font-weight: 700; }
+  .up-btn .up-desc { color: var(--muted); font-size: 12px; }
+  .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+
+  @media (max-width: 720px) {
+    #hud-top { flex-wrap: wrap; }
+    #top-btns { order: 3; width: 100%; justify-content: flex-end; }
+    #hud-left { width: 178px; }
+    #hud-right { display: none; }
+    #mission .sub { display: none; }
+    #clock { min-width: 110px; }
+    #timer { font-size: 18px; }
+    .card { padding: 20px 18px; }
+    .card h1 { font-size: 26px; }
+    .stat-grid { grid-template-columns: repeat(2, 1fr); }
+    #interact-btn { bottom: 200px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Voidlight Surveyor: fly the survey skiff, chart 8 worlds, and dock home"></canvas>
+<p id="probe" aria-hidden="true"></p>
+
+<!-- Top HUD -->
+<div class="hud" id="hud-top">
+  <div class="panel" id="mission">
+    <div class="name">VOIDLIGHT SURVEYOR</div>
+    <div class="sub">Chart <b id="surveyed">0 / 8</b> worlds · then dock home</div>
+  </div>
+  <div class="panel" id="clock">
+    <div id="timer">8:00</div>
+    <div class="score-line">SCORE <b id="score">0</b></div>
+  </div>
+  <div id="top-btns">
+    <button class="btn" id="pause-btn" aria-label="Pause">II</button>
+    <button class="btn" id="mute-btn" aria-label="Toggle sound">Sound: on</button>
+    <button class="btn" id="restart-btn" aria-label="Restart">↻</button>
+  </div>
+</div>
+
+<!-- Left HUD: ship status -->
+<div class="hud panel" id="hud-left">
+  <div class="bar-row"><span class="label">HULL</span><div class="bar"><div id="hull-bar" style="width:100%"></div></div><span class="num" id="hull-num">100 / 100</span></div>
+  <div class="bar-row"><span class="label">FUEL</span><div class="bar"><div id="fuel-bar" style="width:100%"></div></div><span class="num" id="fuel-num">100 / 100</span></div>
+  <div id="resources">
+    <span>Alloy <b id="res-alloy">0</b></span>
+    <span>Ice <b id="res-ice">0</b></span>
+    <span>Biomass <b id="res-bio">0</b></span>
+    <span>Crystal <b id="res-crystal">0</b></span>
+    <span>Gas <b id="res-gas">0</b></span>
+  </div>
+  <div id="speed-line">Speed <span id="speed">0 m/s</span></div>
+  <div id="hint-action">W A D / arrows to fly · click sky to set a course · E to interact</div>
+</div>
+
+<!-- Right HUD: map + log -->
+<div class="hud panel" id="hud-right">
+  <canvas id="minimap" width="206" height="126" aria-label="Minimap of the Vela Expanse"></canvas>
+  <div class="map-cap">VELA EXPANSE — ○ UNCHARTED · ● CHARTED · ■ WAYSTATION</div>
+  <ul id="log" aria-label="Expedition log"></ul>
+</div>
+<p id="last-event" role="status" aria-live="polite" style="position:fixed;left:10px;bottom:0;z-index:4;font-size:12px;color:var(--muted);pointer-events:none"></p>
+
+<button id="interact-btn" aria-label="Interact">E</button>
+
+<!-- Title -->
+<div class="overlay" id="title-screen">
+  <div class="card">
+    <h1>VOIDLIGHT <span class="thin">SURVEYOR</span></h1>
+    <p class="tagline">Eight uncharted worlds in the Vela Expanse. One small skiff, one tank of fuel, eight minutes on the clock. Chart them all — then come home.</p>
+    <div class="rules">
+      <b>Chart</b> a world: fly inside its dashed ring and hold <span class="k">E</span> to scan it.<br>
+      <b>Fuel</b> burns when you thrust. Scoop more at the ringed gas giant <b>Vaporis</b>, or dock at <b>Kestrel Waystation</b>.<br>
+      <b>Mine</b> amber-marked rocks for alloy, read green anomalies for chart data, and spend alloy on upgrades at the dock.<br>
+      <b>Win:</b> all 8 worlds charted, then dock home before the clock hits zero. Rocks hurt. The star burns.
+    </div>
+    <div class="controls">
+      <span class="k">W / ↑</span> thrust &nbsp; <span class="k">A D / ← →</span> turn &nbsp; <span class="k">S / ↓</span> brake<br>
+      <span class="k">E</span> scan / mine / dock &nbsp; <span class="k">Click</span> sky to set a course &nbsp; <span class="k">P</span> pause &nbsp; <span class="k">M</span> mute
+    </div>
+    <button class="btn primary" id="start-btn">Launch mission</button>
+  </div>
+</div>
+
+<!-- Pause -->
+<div class="overlay hidden" id="pause-screen">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <p class="tagline">The Expanse waits. Your fuel does not burn while paused.</p>
+    <div class="row">
+      <button class="btn primary" id="resume-btn">Resume</button>
+      <button class="btn" id="restart-btn2">Restart</button>
+    </div>
+  </div>
+</div>
+
+<!-- Dock -->
+<div class="overlay hidden" id="dock-screen">
+  <div class="card">
+    <h2>KESTREL WAYSTATION</h2>
+    <p class="tagline">Docked. Tank refilled, hull patched +25. Spend alloy on upgrades — or head back out.</p>
+    <p class="tagline">Alloy on board: <b id="dock-alloy">0</b></p>
+    <div class="up-list">
+      <button class="btn up-btn" id="up-tank"><span class="up-name">Extended Tank</span><span class="up-desc">+40 max fuel — 30 alloy</span></button>
+      <button class="btn up-btn" id="up-plating"><span class="up-name">Hull Plating</span><span class="up-desc">+25 max hull, patch 25 — 30 alloy</span></button>
+      <button class="btn up-btn" id="up-thruster"><span class="up-name">Ion Thruster</span><span class="up-desc">+30% thrust, −20% burn — 40 alloy</span></button>
+    </div>
+    <button class="btn primary" id="leave-btn">Undock and fly</button>
+  </div>
+</div>
+
+<!-- End -->
+<div class="overlay hidden" id="end-screen">
+  <div class="card">
+    <h2 id="end-title">MISSION COMPLETE</h2>
+    <p class="tagline" id="end-reason"></p>
+    <div class="stat-grid">
+      <div class="stat"><div class="v" id="end-score">0</div><div class="k">SCORE</div></div>
+      <div class="stat"><div class="v" id="end-surveyed">0 / 8</div><div class="k">WORLDS</div></div>
+      <div class="stat"><div class="v" id="end-time">0:00</div><div class="k">TIME</div></div>
+      <div class="stat"><div class="v" id="end-best">0</div><div class="k">BEST</div></div>
+    </div>
+    <button class="btn primary" id="again-btn">Fly again</button>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
